@@ -24,6 +24,7 @@ Show as tray icons = 通知領域のアイコンとして表示
 Background behind taskbar text (for transparent taskbars) = タスクバーの文字の背景（透明なタスクバー向け）
 Icons above percentages (narrower) = パーセントの上にアイコン（幅を節約）
 One device at a time (scroll to switch) = 一度に1台のみ表示（スクロールで切り替え）
+At the left end of the taskbar (centred taskbars) = タスクバーの左端に表示（中央揃えのタスクバー向け）
 All monitors = すべてのモニター
 Main monitor only = メインモニターのみ
 {monitor} only = {monitor} のみ

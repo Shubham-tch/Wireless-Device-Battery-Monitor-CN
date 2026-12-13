@@ -24,6 +24,7 @@ Show as tray icons = Pokaż jako ikony w zasobniku
 Background behind taskbar text (for transparent taskbars) = Tło za tekstem na pasku zadań (dla przezroczystych pasków)
 Icons above percentages (narrower) = Ikony nad procentami (węższe)
 One device at a time (scroll to switch) = Jedno urządzenie naraz (przewiń, aby przełączyć)
+At the left end of the taskbar (centred taskbars) = Na lewym końcu paska zadań (paski wyśrodkowane)
 All monitors = Wszystkie monitory
 Main monitor only = Tylko monitor główny
 {monitor} only = Tylko {monitor}

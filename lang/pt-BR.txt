@@ -24,6 +24,7 @@ Show as tray icons = Mostrar como ícones na bandeja
 Background behind taskbar text (for transparent taskbars) = Fundo atrás do texto da barra de tarefas (para barras transparentes)
 Icons above percentages (narrower) = Ícones acima das porcentagens (mais estreito)
 One device at a time (scroll to switch) = Um dispositivo por vez (role para alternar)
+At the left end of the taskbar (centred taskbars) = Na extremidade esquerda da barra de tarefas (barras centralizadas)
 All monitors = Todos os monitores
 Main monitor only = Somente o monitor principal
 {monitor} only = Somente {monitor}

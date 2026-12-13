@@ -24,6 +24,7 @@ Show as tray icons = Als Symbole im Infobereich anzeigen
 Background behind taskbar text (for transparent taskbars) = Hintergrund hinter dem Taskleistentext (für transparente Taskleisten)
 Icons above percentages (narrower) = Symbole über den Prozentwerten (schmaler)
 One device at a time (scroll to switch) = Ein Gerät gleichzeitig (zum Wechseln scrollen)
+At the left end of the taskbar (centred taskbars) = Am linken Ende der Taskleiste (für zentrierte Taskleisten)
 All monitors = Alle Bildschirme
 Main monitor only = Nur Hauptbildschirm
 {monitor} only = Nur {monitor}

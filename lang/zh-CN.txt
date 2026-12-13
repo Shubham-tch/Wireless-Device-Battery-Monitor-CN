@@ -24,6 +24,7 @@ Show as tray icons = 以托盘图标显示
 Background behind taskbar text (for transparent taskbars) = 任务栏文字背景（适用于透明任务栏）
 Icons above percentages (narrower) = 图标位于百分比上方（更紧凑）
 One device at a time (scroll to switch) = 一次只显示一个设备（滚轮切换）
+At the left end of the taskbar (centred taskbars) = 显示在任务栏最左边（适用于居中任务栏）
 All monitors = 所有显示器
 Main monitor only = 仅主显示器
 {monitor} only = 仅 {monitor}
