@@ -97,11 +97,13 @@ Using AI tools is fine, but please remove `Co-authored-by` lines that credit the
 
 ## How the CI is split
 
-- **`ci.yml`** runs on every push to `main` and on pull requests: `make` + `make test` only, and it
-  uploads the built `WirelessBattery.exe`. Pushes that only touch `*.md`, `docs/**` or `LICENSE` are
-  skipped, so editing this file does not queue a build.
-- **`release.yml`** runs only for a `v*` tag: it adds the HeadsetControl binary, builds the NSIS
-  installer and the portable zip, and publishes the GitHub release. You can also start it by hand
+- **`ci.yml`** runs on every push to `main` and on pull requests: the shared static checks
+  (`scripts/check-static.sh`) plus `make` + `make test`, and it uploads the built
+  `WirelessBattery.exe`. Pushes that only touch `*.md`, `docs/**` or `LICENSE` are skipped, so
+  editing this file does not queue a build.
+- **`release.yml`** runs only for a `v*` tag: it runs the same static checks with the tag (which
+  also checks the release notes file), adds the HeadsetControl binary, builds the NSIS installer and
+  the portable zip, and publishes the GitHub release. You can also start it by hand
   (`workflow_dispatch`) to check packaging without publishing anything.
 - A new push to the same branch cancels the previous, still running job, so quick follow-up commits do
   not queue up behind each other.

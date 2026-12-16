@@ -11,3 +11,18 @@ Default labels: needs-triage, needs-info, ready-for-agent, ready-for-human, wont
 ### Domain docs
 
 Single-context layout: GLOSSARY.md and docs/adr/ at the repo root. See `docs/agents/domain.md`.
+
+## Repo docs
+
+- Adding or changing a device driver, CI, or build behavior: read `CONTRIBUTING.md`.
+- Cutting a release: follow `README.md` 的「发布新版本」, and create `docs/release-notes/vX.Y.Z.md` from `docs/release-notes/TEMPLATE.md` before tagging.
+
+## Rules and enforcement
+
+| Rule | Enforced by |
+| --- | --- |
+| Installer build entry points pin UTF-8 with `-INPUTCHARSET UTF8`; the `.nsi` does not rely on a BOM. | `scripts/check-static.sh` |
+| CI and release run the same static checks. | `ci.yml` and `release.yml` both call `scripts/check-static.sh` |
+| A version tag ships a filled `docs/release-notes/vX.Y.Z.md`. | `scripts/check-static.sh <tag>` from `release.yml` |
+| README installer filename and test count match the tree. | `scripts/check-version.sh` and `scripts/check-static.sh` |
+| External PR safety checks run from the default branch without executing PR code. | `pr-safety.yml` (`workflow_run` after `ci`) |
