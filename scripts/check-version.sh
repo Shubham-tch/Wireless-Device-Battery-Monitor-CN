@@ -3,8 +3,9 @@
 #
 # The version lives in four spots: !define APP_VERSION in the NSIS script (names the installer),
 # FILEVERSION and PRODUCTVERSION in res/app.rc (what Explorer's file properties show), and the
-# FileVersion/ProductVersion strings right under them. CI runs this on every push, and release.yml
-# runs it again with the tag so "v1.0.7" can never publish a 1.0.6 package.
+# FileVersion/ProductVersion strings right under them. The README download step must name the same
+# installer. CI runs this on every push, and release.yml runs it again with the tag so "v1.0.7"
+# can never publish a 1.0.6 package.
 #
 # Usage: scripts/check-version.sh [tag]     e.g. scripts/check-version.sh v1.0.6
 #
@@ -66,6 +67,12 @@ if [ "$#" -ge 1 ] && [ -n "${1:-}" ]; then
   tag=${1#v}
   printf '%-42s %s\n' "tag" "$tag"
   same "tag" "$tag" "installer APP_VERSION" "$nsi_app"
+fi
+
+# The README download step must point at the current installer filename.
+if [ -f README.md ] && ! grep -q "Wireless-Device-Battery-Monitor-CN-Setup-${nsi_app}\.exe" README.md; then
+  echo "error: README.md does not mention the current installer name (Wireless-Device-Battery-Monitor-CN-Setup-${nsi_app}.exe)" >&2
+  status=1
 fi
 
 if [ "$status" -ne 0 ]; then

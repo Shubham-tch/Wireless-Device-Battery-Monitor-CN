@@ -33,6 +33,14 @@ if [ -z "$py" ]; then
 fi
 "$py" scripts/check-lang.py
 
+# README test counts must match the tests the Windows target actually runs (linux_hid_test is skipped).
+test_count=$(ls tests/*_test.cpp | grep -v 'linux_hid_test\.cpp$' | wc -l | tr -d ' ')
+readme_counts=$(grep -oE '[0-9]+ 个单元测试' README.md | awk '{print $1}' | sort -u || true)
+if [ -z "$readme_counts" ] || printf '%s\n' "$readme_counts" | grep -vx "$test_count" >/dev/null; then
+  echo "error: README test count does not match the $test_count runnable tests in tests/*_test.cpp" >&2
+  exit 1
+fi
+
 # Build output must stay out of the repository.
 tracked=$(git ls-files '*.exe' '*.o' '*.dll' '*.zip' 'dist/*' 'build/*' | head -n 20)
 if [ -n "$tracked" ]; then
