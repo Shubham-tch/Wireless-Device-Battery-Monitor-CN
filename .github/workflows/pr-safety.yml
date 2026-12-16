@@ -1,40 +1,65 @@
 name: PR safety check
 
-# Flags things this app should never contain (network access, launching programs, keylogging,
-# startup entries, binaries, build/release pipeline changes) so the reviewer knows which lines to
-# read carefully. Results appear in the check's summary.
-#
-# Security: pull_request_target runs the scanner from the main branch, so a pull request cannot
-# switch it off by editing it. The PR's code is only downloaded as a text diff; it is never
-# checked out, built or run here.
-
+# GitHub blocks pull_request_target on public repositories unless an Actions policy allows it,
+# which made every run of this workflow fail as startup_failure with zero jobs. Run the scan from
+# the default branch after the ci workflow finishes for a pull request instead. The PR's code is
+# only read as a text diff; it is never checked out, built or run here.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: ["ci"]
+    types: [completed]
 
-# A new push to the pull request cancels the previous scan.
+# A newer ci run for the same pull request supersedes the previous scan.
 concurrency:
-  group: pr-safety-${{ github.event.pull_request.number }}
+  group: pr-safety-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.id }}
   cancel-in-progress: true
 
 permissions:
   contents: read
   pull-requests: read
+  actions: read
 
 jobs:
   scan:
+    if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, main branch only
-      - name: Download the pull request's changes as text
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, default branch only
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Resolve the pull request
+        id: pr
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
+          EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
+          EVENT_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENT_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          pr="${EVENT_PR:-}"
+          if [ -z "$pr" ] || [ "$pr" = "null" ]; then
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$EVENT_HEAD_SHA/pulls" --jq '.[0].number // empty' || true)
+          fi
+          if [ -z "$pr" ]; then
+            echo "No pull request found for workflow run $EVENT_RUN_ID; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "number=$pr" >> "$GITHUB_OUTPUT"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            echo "PR=$pr" >> "$GITHUB_ENV"
+          fi
+
+      - name: Download the pull request's changes as text
+        if: steps.pr.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh pr diff "$PR" --repo "$GITHUB_REPOSITORY" > "$RUNNER_TEMP/pr.diff"
+
       # Advisory, not a gate: legitimate changes (a link to a documentation page, opening the
       # browser on purpose) also match the tripwires, so findings are reported for the reviewer
       # instead of failing the check.
       - name: Scan for red flags
+        if: steps.pr.outputs.skip != 'true'
         continue-on-error: true
         run: |
           set +e
@@ -49,13 +74,13 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           exit 0
+
       # AI tools add "Co-authored-by: Claude ..." to commit messages, which lists the AI as a repo
       # contributor once merged. Ask for those lines to be removed before merging.
       - name: Check commit messages for AI co-author credits
-        if: ${{ !cancelled() }}
+        if: steps.pr.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/commits" --paginate \
             --jq '.[] | .sha[0:7] + " " + (.commit.message | split("\n") | map(select(test("co-authored-by:.*(claude|anthropic|copilot|openai|chatgpt|cursor|codex|gemini)"; "i"))) | join(" | "))' \
@@ -66,9 +91,7 @@ jobs:
               echo
               echo "These commits credit an AI tool as co-author, which would list it as a contributor."
               echo "Please remove the \`Co-authored-by\` line (\`git commit --amend\` or an interactive rebase) and force-push."
-              echo
-              sed 's/^/- /' "$RUNNER_TEMP/ai-credits.txt"
             } >> "$GITHUB_STEP_SUMMARY"
-            cat "$RUNNER_TEMP/ai-credits.txt"
+            sed 's/^/- /' "$RUNNER_TEMP/ai-credits.txt"
             exit 1
           fi
