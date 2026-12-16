@@ -45,6 +45,20 @@ jobs:
         shell: pwsh
         run: python scripts/check-lang.py
 
+      - name: Release notes exist for the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $notes = "docs/release-notes/$($env:GITHUB_REF_NAME).md"
+          if (-not (Test-Path -LiteralPath $notes)) {
+            throw "missing release notes: $notes (copy docs/release-notes/TEMPLATE.md to this path and fill it in before tagging)"
+          }
+          $text = Get-Content -LiteralPath $notes -Raw
+          if ([string]::IsNullOrWhiteSpace($text)) { throw "empty release notes: $notes" }
+          if ($text -match 'X\.Y\.Z|YYYY-MM-DD|\{\{') {
+            throw "release notes still contain template placeholders: $notes"
+          }
+
       - name: Build WirelessBattery.exe
         shell: msys2 {0}
         # 89 translation units: build them in parallel instead of one after another.
@@ -127,6 +141,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: WirelessBattery-CN
@@ -134,8 +149,4 @@ jobs:
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: dist/*
-          append_body: true
-          body: |
-            本次发布由 CI 自动构建：安装包 `Wireless-Device-Battery-Monitor-CN-Setup-*.exe`、便携版 zip，以及随包分发的 HeadsetControl 4.3.0 对应源码。
-
-            原项目 **Wireless Battery** 由 krisgfx（[@krisgfx9](https://github.com/krisgfx9)）编写，本项目是其简体中文本地化分支，按 GNU GPLv3 发布；原作者与上游贡献者见 [CONTRIBUTORS.md](CONTRIBUTORS.md)。上游仓库已不可访问，历史保存在本仓库与 `upstream-final` 标签中。
+          body_path: docs/release-notes/${{ github.ref_name }}.md
