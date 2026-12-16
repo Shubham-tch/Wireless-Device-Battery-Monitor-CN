@@ -191,11 +191,10 @@ GitHub Actions 承担全部构建与打包，本地只需要工具链用来验�
 | `release.yml` | 推送 `v*` 标签、手动试跑 | 校验 tag、版本号与发布说明 → 编译 → 测试 → NSIS 安装包 + 便携 zip + 对应源码 → `SHA256SUMS.txt` → 发布 Release |
 | `pr-safety.yml` | 外部 PR | 扫描网络访问、启动程序、写文件等危险改动，结果只作提示，不阻断合并 |
 
-`ci.yml` 里那组静态检查也能在本地跑，改动词条或版本号前建议先执行：
+`ci.yml` 和 `release.yml` 共用的静态检查，可以在本地一条命令跑完：
 
 ```bash
-bash scripts/check-version.sh        # 安装脚本、res/app.rc 与资源字符串里的版本号是否一致
-python3 scripts/check-lang.py        # 13 份 lang/*.txt 的键、占位符是否与 _template.txt 对齐
+bash scripts/check-static.sh
 ```
 
 `make test` 以 `tests/*_test.cpp` 为准：新增测试文件却忘了写进 `Makefile` 的 `test` 目标时，它会直接失败而不是悄悄跳过。

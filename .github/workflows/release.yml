@@ -31,33 +31,16 @@ jobs:
           msystem: MINGW64
           install: mingw-w64-x86_64-gcc make mingw-w64-x86_64-nsis
 
-      # A tag is the only thing that names a release, so stop before the build when vX.Y.Z disagrees
-      # with the installer's APP_VERSION or res/app.rc: the same script ci.yml runs, plus the tag.
-      # Manual dry runs have no tag and skip this.
-      - name: Check the tag matches the version in the sources
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: msys2 {0}
-        run: bash scripts/check-version.sh "$GITHUB_REF_NAME"
-
-      # A language missing a key silently falls back to English at runtime, so the tag path checks
-      # the translations too: a released installer cannot be fixed by editing a file afterwards.
-      - name: Every language matches lang/_template.txt
-        shell: pwsh
-        run: python scripts/check-lang.py
-
-      - name: Release notes exist for the tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
+      # Run the same static checks as ci.yml; a tag additionally checks the tag/version match
+      # and that the release notes exist and are filled in.
+      - name: Static checks shared with ci
+        shell: bash
         run: |
-          $notes = "docs/release-notes/$($env:GITHUB_REF_NAME).md"
-          if (-not (Test-Path -LiteralPath $notes)) {
-            throw "missing release notes: $notes (copy docs/release-notes/TEMPLATE.md to this path and fill it in before tagging)"
-          }
-          $text = Get-Content -LiteralPath $notes -Raw
-          if ([string]::IsNullOrWhiteSpace($text)) { throw "empty release notes: $notes" }
-          if ($text -match 'X\.Y\.Z|YYYY-MM-DD|\{\{') {
-            throw "release notes still contain template placeholders: $notes"
-          }
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            bash scripts/check-static.sh "$GITHUB_REF_NAME"
+          else
+            bash scripts/check-static.sh
+          fi
 
       - name: Build WirelessBattery.exe
         shell: msys2 {0}

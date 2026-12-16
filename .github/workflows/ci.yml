@@ -33,24 +33,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      # The version names the installer, the file properties and the release; release.yml runs the
-      # same script with the tag before it packages anything.
-      - name: Version is the same in the installer, res/app.rc and the resource strings
-        run: bash scripts/check-version.sh
-
-      # A missing key or a dropped {placeholder} is invisible at runtime (the app quietly falls back
-      # to English), so the thirteen lang/ files are compared against lang/_template.txt here.
-      - name: Every language matches lang/_template.txt
-        run: python3 scripts/check-lang.py
-
-      - name: No build output is committed
-        run: |
-          tracked=$(git ls-files '*.exe' '*.o' '*.dll' '*.zip' 'dist/*' 'build/*' | head -n 20)
-          if [ -n "$tracked" ]; then
-            echo "error: build output is tracked by git:" >&2
-            echo "$tracked" >&2
-            exit 1
-          fi
+      - name: Static checks shared with release
+        run: bash scripts/check-static.sh
 
   build:
     runs-on: windows-latest
