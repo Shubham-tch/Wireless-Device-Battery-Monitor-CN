@@ -37,6 +37,13 @@ void SetStacked(bool on);
 // Draw one device at a time instead of one block per device (default, kept across Create/Destroy).
 // With the mouse over the strip, the wheel walks through the devices; the switch is animated.
 void SetSingleDevice(bool on);
+// Put the strip at the left end of the taskbar instead of next to the clock (kept across Create/Destroy).
+// For a centred, left-to-right Windows 11 horizontal taskbar: sits in the left corner (or just right of the
+// Widgets button when enabled) and steps aside if Start/task buttons reach it. Left-aligned, RTL and Windows 10
+// taskbars keep the clock side; copies on other monitors also stay on their own clock side.
+void SetLeftAnchored(bool on);
+// True when the current main taskbar supports left-end placement (centred LTR horizontal Windows 11 taskbar).
+bool LeftEndAvailable();
 // Which taskbars show the strip: L"all" (default), L"main", or the id of one other monitor from
 // OtherMonitors() (then only that monitor shows it). Kept across Create/Destroy.
 void SetMonitorChoice(const std::wstring& choice);

@@ -35,7 +35,7 @@ constexpr UINT PLACEHOLDER_ID = 1;
 
 enum MenuId : UINT {
     ID_REFRESH = 100, ID_AUTOSTART, ID_HIDE_LAST_KNOWN, ID_WIDGET_BACKGROUND, ID_EXIT, ID_MODE_WIDGET, ID_MODE_TRAY, ID_REPORT, ID_CHECK_UPDATE,
-    ID_BRAND_COLORS, ID_STACKED, ID_SINGLE_DEVICE,
+    ID_BRAND_COLORS, ID_STACKED, ID_SINGLE_DEVICE, ID_LEFT_END,
     ID_LANG_AUTO = 400, ID_LANG_ADD, ID_LANG_FIRST,  // "Language": ID_LANG_FIRST + 0..63
     ID_MONITOR_ALL = 300, ID_MONITOR_MAIN, ID_MONITOR_FIRST,  // "Show the widget on": ID_MONITOR_FIRST + 0..31
     ID_DEVICE_FIRST = 1000
@@ -60,6 +60,7 @@ std::wstring g_widgetMonitor = L"all";  // which taskbars show the widget: "all"
 bool g_widgetBackground = false;  // draw a plate behind the taskbar text (transparent taskbar themes)
 bool g_stacked = false;      // icon above the percentage (menu option)
 bool g_singleDevice = true;  // one device in the strip, wheel to switch (default since the CN fork)
+bool g_leftEnd = false;      // strip at the left end of the taskbar instead of the clock side
 bool g_brandColors = false;  // off by default; known brands get their color (Razer green, Logitech blue, ...)
 
 struct TrayEntry {
@@ -193,6 +194,8 @@ bool LoadStacked() { return LoadBoolSetting(L"StackedLayout", false); }
 bool LoadSingleDevice() { return LoadBoolSetting(L"SingleDevice", true); }
 void SaveSingleDevice(bool on) { SaveBoolSetting(L"SingleDevice", on); }
 void SaveStacked(bool on) { SaveBoolSetting(L"StackedLayout", on); }
+bool LoadLeftEnd() { return LoadBoolSetting(L"TaskbarLeftEnd", false); }
+void SaveLeftEnd(bool on) { SaveBoolSetting(L"TaskbarLeftEnd", on); }
 bool LoadBrandColors() { return LoadBoolSetting(L"BrandColors", false); }
 void SaveBrandColors(bool on) { SaveBoolSetting(L"BrandColors", on); }
 
@@ -638,6 +641,12 @@ void SetSingleDevice(bool on) {
     widget::SetSingleDevice(on);
 }
 
+void SetLeftEnd(bool on) {
+    g_leftEnd = on;
+    SaveLeftEnd(on);
+    widget::SetLeftAnchored(on);
+}
+
 void SetBrandColors(bool on) {
     g_brandColors = on;
     SaveBrandColors(on);
@@ -707,6 +716,9 @@ void ShowMenu() {
     AppendMenuW(m, MF_STRING | (g_stacked ? MF_CHECKED : 0) | (g_wantWidget ? 0 : MF_GRAYED), ID_STACKED, T(L"Icons above percentages (narrower)"));
     AppendMenuW(m, MF_STRING | (g_singleDevice ? MF_CHECKED : 0) | (g_wantWidget ? 0 : MF_GRAYED), ID_SINGLE_DEVICE,
                 T(L"One device at a time (scroll to switch)"));
+    const bool leftEnabled = g_wantWidget && (g_leftEnd || widget::LeftEndAvailable());
+    AppendMenuW(m, MF_STRING | (g_leftEnd ? MF_CHECKED : 0) | (leftEnabled ? 0 : MF_GRAYED), ID_LEFT_END,
+                T(L"At the left end of the taskbar (centred taskbars)"));
     // With more than one monitor: choose which taskbars show the widget (all, main only, or one monitor).
     auto monitors = widget::OtherMonitors();
     if (monitors.size() > 31) monitors.resize(31);
@@ -799,6 +811,7 @@ void ShowMenu() {
         case ID_BRAND_COLORS: SetBrandColors(!g_brandColors); break;
         case ID_STACKED: SetStacked(!g_stacked); break;
         case ID_SINGLE_DEVICE: SetSingleDevice(!g_singleDevice); break;
+        case ID_LEFT_END: SetLeftEnd(!g_leftEnd); break;
         case ID_MODE_WIDGET: SetMode(true); break;
         case ID_MODE_TRAY: SetMode(false); break;
         case ID_REPORT: report::Show(g_inst, g_hwnd); break;
@@ -1116,6 +1129,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     widget::SetStacked(g_stacked);
     g_singleDevice = LoadSingleDevice();
     widget::SetSingleDevice(g_singleDevice);
+    g_leftEnd = LoadLeftEnd();
+    widget::SetLeftAnchored(g_leftEnd);
     widget::SetBackground(g_widgetBackground);  // remembered by the widget across re-creation
     i18n::Init();
     g_widgetMonitor = LoadWidgetMonitor();

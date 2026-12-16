@@ -25,6 +25,7 @@ Show as tray icons = إظهار كأيقونات في منطقة الإعلام�
 Background behind taskbar text (for transparent taskbars) = خلفية خلف نص شريط المهام (للأشرطة الشفافة)
 Icons above percentages (narrower) = الأيقونات فوق النسب (أضيق)
 One device at a time (scroll to switch) = جهاز واحد في كل مرة (مرّر للتبديل)
+At the left end of the taskbar (centred taskbars) = في الطرف الأيسر من شريط المهام (لأشرطة المهام الموسّطة)
 All monitors = كل الشاشات
 Main monitor only = الشاشة الرئيسية فقط
 {monitor} only = {monitor} فقط

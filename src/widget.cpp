@@ -1,5 +1,7 @@
 #include "widget.h"
 
+#include "widget_leftend.h"
+
 #include "i18n.h"
 
 #include <commctrl.h>
@@ -27,6 +29,11 @@ HINSTANCE g_inst;
 // (g_animFrom) is still drawn on its way out and the new one (g_animTo) slides in.
 bool g_single = true;
 int g_index = 0;
+// CN: keep the strip at the left end of the taskbar (menu option). Windows 11 centres its task buttons, and
+// they grow towards both edges as windows open, so the strip next to the clock ends up over the buttons while
+// the corners stay empty. The buttons can grow into that corner, so the strip steps aside when they do; where
+// they are is measured the same way the Windows 11 clock side already measures it (see g_primarySpan).
+bool g_left = false;
 // Identity of the device on screen, kept across SetItems and Destroy so a list change or a re-created strip
 // does not silently show a different device. g_index is only ever a position; this is the real answer.
 std::wstring g_shownKey;
@@ -100,8 +107,14 @@ struct Span {
     bool hasTasks = false;
     int tasksRight = 0;      // right edge of the last task button left of the clock (screen x)
 };
+struct PrimarySpan {
+    HWND bar = nullptr;
+    widget_leftend::Span span;
+};
 std::vector<Span> g_spans;   // guarded by g_wbLock
+PrimarySpan g_primarySpan;   // guarded by g_wbLock: the main taskbar, measured for the left-end mode
 bool g_wbMirrors;            // guarded by g_wbLock: measure secondary taskbars too
+bool g_wbPrimary;            // guarded by g_wbLock: measure the main taskbar too (left-end mode)
 
 IUIAutomationCondition* StringCondition(IUIAutomation* uia, PROPERTYID prop, const wchar_t* value) {
     VARIANT v;
@@ -112,6 +125,14 @@ IUIAutomationCondition* StringCondition(IUIAutomation* uia, PROPERTYID prop, con
     if (v.bstrVal) uia->CreatePropertyCondition(prop, v, &c);
     VariantClear(&v);
     return c;
+}
+
+// True when a Widgets button rect sits in the left corner of a horizontal taskbar (centred Windows 11 layout).
+bool IsLeftWidgetsRect(const RECT& bar, const RECT& r) {
+    const int barW = bar.right - bar.left;
+    if (barW <= 0 || r.right <= r.left || r.bottom <= r.top) return false;
+    if (r.right <= bar.left || r.left >= bar.right || r.bottom <= bar.top || r.top >= bar.bottom) return false;
+    return r.left < bar.left + barW / 4 && r.right < bar.left + barW / 2;
 }
 
 Span MeasureSpan(IUIAutomation* uia, HWND bar) {
@@ -160,6 +181,103 @@ Span MeasureSpan(IUIAutomation* uia, HWND bar) {
     return s;
 }
 
+// Measures the primary Windows 11 taskbar for left-end placement: finds the leftmost visible interactive button
+// or search edit control (Start, Search/Search box, Task View, task buttons, overflow, tray), while separating
+// a left-corner Widgets button so the strip can sit cleanly to its right instead of covering it.
+// Queries DesktopWindowContentBridge children first because on builds where that XAML bridge is not marked
+// WS_VISIBLE in Win32, UIA's ControlView stops at Shell_TrayWnd and returns zero XAML descendants.
+PrimarySpan MeasurePrimaryLeft(IUIAutomation* uia, HWND bar, const RECT& knownWidgets) {
+    PrimarySpan out;
+    out.bar = bar;
+    RECT br{};
+    if (!GetWindowRect(bar, &br) || br.right <= br.left || br.bottom <= br.top) return out;
+    const int barW = br.right - br.left;
+    RECT wb{};
+    if (IsLeftWidgetsRect(br, knownWidgets)) {
+        wb = knownWidgets;
+        out.span.hasWidgets = true;
+        out.span.widgetsRight = wb.right;
+    }
+    VARIANT vBtn, vEdit;
+    VariantInit(&vBtn);
+    vBtn.vt = VT_I4;
+    vBtn.lVal = UIA_ButtonControlTypeId;
+    VariantInit(&vEdit);
+    vEdit.vt = VT_I4;
+    vEdit.lVal = UIA_EditControlTypeId;
+    IUIAutomationCondition *cBtn = nullptr, *cEdit = nullptr, *cond = nullptr;
+    if (SUCCEEDED(uia->CreatePropertyCondition(UIA_ControlTypePropertyId, vBtn, &cBtn)) && cBtn &&
+        SUCCEEDED(uia->CreatePropertyCondition(UIA_ControlTypePropertyId, vEdit, &cEdit)) && cEdit)
+        uia->CreateOrCondition(cBtn, cEdit, &cond);
+    if (cBtn) cBtn->Release();
+    if (cEdit) cEdit->Release();
+    if (!cond) return out;
+
+    auto overlapsBar = [&](const RECT& r) {
+        return r.right > r.left && r.bottom > r.top &&
+               r.right > br.left && r.left < br.right &&
+               r.bottom > br.top && r.top < br.bottom &&
+               (r.right - r.left) < (barW * 3) / 4;
+    };
+
+    struct Item { RECT r; bool isWidgets; };
+    std::vector<Item> items;
+    auto scanRoot = [&](HWND target) -> bool {
+        IUIAutomationElement* root = nullptr;
+        if (FAILED(uia->ElementFromHandle(target, &root)) || !root) return false;
+        out.span.measured = true;
+        IUIAutomationElementArray* all = nullptr;
+        int n = 0;
+        bool gotAny = false;
+        if (SUCCEEDED(root->FindAll(TreeScope_Descendants, cond, &all)) && all && SUCCEEDED(all->get_Length(&n))) {
+            for (int i = 0; i < n; i++) {
+                IUIAutomationElement* el = nullptr;
+                if (FAILED(all->GetElement(i, &el)) || !el) continue;
+                BOOL off = FALSE;
+                RECT r{};
+                if ((FAILED(el->get_CurrentIsOffscreen(&off)) || !off) &&
+                    SUCCEEDED(el->get_CurrentBoundingRectangle(&r)) && overlapsBar(r)) {
+                    gotAny = true;
+                    bool isWidgets = false;
+                    BSTR aid = nullptr;
+                    if (SUCCEEDED(el->get_CurrentAutomationId(&aid)) && aid) {
+                        isWidgets = lstrcmpW(aid, L"WidgetsButton") == 0;
+                        SysFreeString(aid);
+                    }
+                    if (isWidgets && IsLeftWidgetsRect(br, r)) {
+                        if (!out.span.hasWidgets || r.right > wb.right) {
+                            wb = r;
+                            out.span.hasWidgets = true;
+                            out.span.widgetsRight = r.right;
+                        }
+                    }
+                    items.push_back({ r, isWidgets });
+                }
+                el->Release();
+            }
+        }
+        if (all) all->Release();
+        root->Release();
+        return gotAny;
+    };
+
+    bool foundInBridge = false;
+    for (HWND b = FindWindowExW(bar, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr); b;
+         b = FindWindowExW(bar, b, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr))
+        foundInBridge |= scanRoot(b);
+    if (!foundInBridge) scanRoot(bar);
+
+    for (const auto& it : items) {
+        if (it.isWidgets && out.span.hasWidgets) continue;
+        // Skip nested sub-buttons inside the left-corner Widgets button.
+        if (out.span.hasWidgets && it.r.left >= wb.left - 2 && it.r.right <= wb.right + 2) continue;
+        if (!out.span.hasContent || it.r.left < out.span.contentLeft) out.span.contentLeft = it.r.left;
+        out.span.hasContent = true;
+    }
+    cond->Release();
+    return out;
+}
+
 bool IsXamlTaskbar(HWND bar) {
     return FindWindowExW(bar, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr) != nullptr;
 }
@@ -181,18 +299,21 @@ DWORD WINAPI WidgetsButtonThread(LPVOID) {
             if (!uia)
                 CoCreateInstance(__uuidof(CUIAutomation), nullptr, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation), (void**)&uia);
             if (uia && !btn) {
-                IUIAutomationElement* root = nullptr;
-                IUIAutomationCondition* cond = nullptr;
-                VARIANT id;
-                VariantInit(&id);
-                id.vt = VT_BSTR;
-                id.bstrVal = SysAllocString(L"WidgetsButton");
-                if (SUCCEEDED(uia->ElementFromHandle(bar, &root)) && root &&
-                    SUCCEEDED(uia->CreatePropertyCondition(UIA_AutomationIdPropertyId, id, &cond)) && cond)
-                    root->FindFirst(TreeScope_Descendants, cond, &btn);
-                VariantClear(&id);
-                if (cond) cond->Release();
-                if (root) root->Release();
+                if (IUIAutomationCondition* cond = StringCondition(uia, UIA_AutomationIdPropertyId, L"WidgetsButton")) {
+                    auto findIn = [&](HWND target) {
+                        IUIAutomationElement* root = nullptr;
+                        if (SUCCEEDED(uia->ElementFromHandle(target, &root)) && root) {
+                            root->FindFirst(TreeScope_Descendants, cond, &btn);
+                            root->Release();
+                        }
+                    };
+                    for (HWND b = FindWindowExW(bar, nullptr, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr);
+                         b && !btn;
+                         b = FindWindowExW(bar, b, L"Windows.UI.Composition.DesktopWindowContentBridge", nullptr))
+                        findIn(b);
+                    if (!btn) findIn(bar);
+                    cond->Release();
+                }
             }
             if (btn && FAILED(btn->get_CurrentBoundingRectangle(&r))) {
                 btn->Release();  // stale (Widgets turned off, Explorer restarted): look it up again next time
@@ -202,7 +323,10 @@ DWORD WINAPI WidgetsButtonThread(LPVOID) {
         }
         AcquireSRWLockShared(&g_wbLock);
         bool mirrors = g_wbMirrors;
+        bool primary = g_wbPrimary;
         ReleaseSRWLockShared(&g_wbLock);
+        PrimarySpan main;  // only for the left-end placement, which has to know where Start/task buttons begin
+        if (bar && primary && uia) main = MeasurePrimaryLeft(uia, bar, r);
         std::vector<Span> spans;
         if (bar && mirrors && uia)
             for (HWND t = FindWindowExW(nullptr, nullptr, L"Shell_SecondaryTrayWnd", nullptr); t;
@@ -212,6 +336,10 @@ DWORD WINAPI WidgetsButtonThread(LPVOID) {
         if (bar && g_wbTaskbar == bar) {  // drop a result for a taskbar we no longer sit on
             g_wbRect = r;
             g_wbRectBar = bar;
+            if (primary && g_wbPrimary) g_primarySpan = std::move(main);
+            else if (!g_wbPrimary) g_primarySpan = {};
+        } else if (!g_wbTaskbar) {
+            g_primarySpan = {};
         }
         g_spans = std::move(spans);
         ReleaseSRWLockExclusive(&g_wbLock);
@@ -894,12 +1022,30 @@ void DestroyMirror(Mirror& m) {
     m.wnd = nullptr;
 }
 
-void SetMeasureMirrors(bool on) {
+// Only a centred, left-to-right Windows 11 taskbar has left-side space for this mode: left-aligned taskbars
+// (TaskbarAl = 0), Windows 10 (no XAML island, Start is a real window at the very left), and right-to-left
+// taskbars (WS_EX_LAYOUTRTL mirrors client coordinates) keep the strip next to their clock.
+bool LeftEndPossible() {
+    if (!g_taskbar || !IsWindow(g_taskbar) || !IsXamlTaskbar(g_taskbar)) return false;
+    if (GetWindowLongW(g_taskbar, GWL_EXSTYLE) & WS_EX_LAYOUTRTL) return false;
+    DWORD align = 1, size = sizeof(align);
+    bool present = RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+                                L"TaskbarAl", RRF_RT_REG_DWORD, nullptr, &align, &size) == ERROR_SUCCESS;
+    return widget_leftend::IsCenteredTaskbar(present, align);
+}
+
+// What the lookup thread has to measure: the secondary taskbars while mirrors exist, and the main taskbar while
+// the strip sits at its left end. Wakes the thread when something new is wanted, so it does not wait 5 s.
+void UpdateMeasure() {
+    bool mirrors = !g_mirrors.empty();
+    bool primary = g_left && g_wnd && !g_vertical && !g_primaryHidden && LeftEndPossible();
     AcquireSRWLockExclusive(&g_wbLock);
-    bool changed = g_wbMirrors != on;
-    g_wbMirrors = on;
+    bool changed = g_wbMirrors != mirrors || g_wbPrimary != primary;
+    g_wbMirrors = mirrors;
+    g_wbPrimary = primary;
+    if (!primary) g_primarySpan = {};
     ReleaseSRWLockExclusive(&g_wbLock);
-    if (changed && on && g_wbWake) SetEvent(g_wbWake);  // measure the new taskbar now, not in 5 s
+    if (changed && (mirrors || primary) && g_wbWake) SetEvent(g_wbWake);
 }
 
 std::vector<HWND> SecondaryTaskbars() {
@@ -993,7 +1139,7 @@ void SyncMirrors() {
         g_mirrors.push_back(m);
         PaintMirror(g_mirrors.back());
     }
-    SetMeasureMirrors(!g_mirrors.empty());
+    UpdateMeasure();
     for (auto& m : g_mirrors) PositionMirror(m);
 }
 
@@ -1147,12 +1293,16 @@ bool Create(HINSTANCE inst, HWND notifyWnd, UINT clickMsg, bool lightTheme) {
         SendMessageW(g_tip, TTM_ADDTOOLW, 0, (LPARAM)&ti);
         SendMessageW(g_tip, TTM_SETMAXTIPWIDTH, 0, 600);
     }
+    UpdateMeasure();  // set g_wbPrimary before waking the lookup thread so its first pass measures the left end
     WatchWidgetsButton(g_taskbar);
     g_lastDpi = Dpi();
     Paint();
     g_lastW = -1;
+    g_lastLeft = INT_MIN;
     Reposition();
-    if (!g_primaryHidden) ShowWindow(g_wnd, SW_SHOWNOACTIVATE);  // hidden when only another monitor is chosen
+    // Hidden when only another monitor is chosen; in left-end mode RepositionLeft() has already shown the strip
+    // (or kept it out of sight because Start/task buttons are there), so that decision is not undone here.
+    if (!g_primaryHidden && !g_left) ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
     return true;
 }
 
@@ -1166,13 +1316,13 @@ void Destroy() {
     g_rebar = nullptr;
     for (auto& m : g_mirrors) DestroyMirror(m);
     g_mirrors.clear();
-    SetMeasureMirrors(false);
     g_primaryHidden = false;  // the next Create() decides again
-    if (g_wbWake) WatchWidgetsButton(nullptr);
     if (g_tip) { DestroyWindow(g_tip); g_tip = nullptr; }
     if (g_wheelHook) { UnhookWindowsHookEx(g_wheelHook); g_wheelHook = nullptr; }
     if (g_wnd) { KillTimer(g_wnd, kAnimTimer); DestroyWindow(g_wnd); g_wnd = nullptr; }
     g_taskbar = nullptr;
+    UpdateMeasure();  // nothing to measure any more: no mirrors, and the strip is gone
+    if (g_wbWake) WatchWidgetsButton(nullptr);
     g_hover = false;
     g_animStart = 0;
     g_animFrom = g_animTo = -1;
@@ -1242,6 +1392,19 @@ void SetSingleDevice(bool on) {
     if (g_wnd) Reposition();
 }
 
+void SetLeftAnchored(bool on) {
+    if (on == g_left) return;
+    g_left = on;
+    g_lastW = -1;  // place (or hide) the strip in the other spot on the next pass
+    g_lastLeft = INT_MIN;
+    UpdateMeasure();
+    if (g_wnd) Reposition();
+}
+
+bool LeftEndAvailable() {
+    return Alive() && !g_vertical && LeftEndPossible();
+}
+
 void SetMonitorChoice(const std::wstring& choice) {
     g_choice = choice.empty() ? L"all" : choice;
     SyncMirrors();  // adds, removes or hides strips right away
@@ -1255,9 +1418,51 @@ std::vector<MonitorOption> OtherMonitors() {
     return out;
 }
 
+// Places the strip on the left side of the main taskbar (left-end mode only; Reposition() covers the clock
+// side and the vertical taskbar). When the Widgets button occupies the left corner, the strip steps just past
+// it; when Start, Search or the task buttons grow into that space, the strip hides until room opens up again.
+bool RepositionLeft() {
+    if (Dpi() != g_lastDpi) { g_lastDpi = Dpi(); Paint(); }
+    RECT bar{};
+    if (!GetWindowRect(g_taskbar, &bar) || bar.bottom - bar.top > bar.right - bar.left) return false;
+    if (!LeftEndPossible()) return false;  // left-aligned, RTL, or Windows 10: the clock side stays in use
+    if (g_size.cy != bar.bottom - bar.top) Paint();
+    widget_leftend::Span span;
+    {
+        AcquireSRWLockShared(&g_wbLock);
+        if (g_primarySpan.bar == g_taskbar) span = g_primarySpan.span;
+        // Before the first left-end measurement lands, still honour a cached Widgets button rect so toggling the
+        // option never flashes on top of the weather button.
+        if (!span.hasWidgets && g_wbRectBar == g_taskbar && IsLeftWidgetsRect(bar, g_wbRect)) {
+            span.hasWidgets = true;
+            span.widgetsRight = g_wbRect.right;
+        }
+        ReleaseSRWLockShared(&g_wbLock);
+    }
+    const int width = g_size.cx, height = g_size.cy, pad = Px(2);  // breathing room on both sides
+    const int left = widget_leftend::LeftEndPlacement(bar, span, width, pad).left;
+    const bool room = left >= 0;
+    if (!room) {
+        if (!IsWindowVisible(g_wnd) && g_lastLeft == INT_MIN && g_lastW == -1) return true;
+        g_lastLeft = INT_MIN;  // re-place (and show) once room opens up again
+        g_lastW = -1;
+        ShowWindow(g_wnd, SW_HIDE);
+        return true;
+    }
+    bool covered = GetWindow(g_wnd, GW_HWNDPREV) != nullptr;
+    if (!covered && IsWindowVisible(g_wnd) && EqualRect(&bar, &g_lastBar) && left == g_lastLeft && g_lastW == width)
+        return true;  // already in place and on top
+    g_lastBar = bar;
+    g_lastLeft = left;
+    g_lastW = width;
+    SetWindowPos(g_wnd, HWND_TOP, left, 0, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    return true;
+}
+
 bool Reposition() {
     if (!Alive()) return false;
     SyncMirrors();
+    if (g_left && !g_vertical && !g_primaryHidden && RepositionLeft()) return true;
     if (g_primaryHidden) return true;  // only another monitor's taskbar shows the strip
     if (Dpi() != g_lastDpi) { g_lastDpi = Dpi(); Paint(); }
     HWND tray = FindWindowExW(g_taskbar, nullptr, L"TrayNotifyWnd", nullptr);

@@ -29,6 +29,7 @@ Show as tray icons =
 Background behind taskbar text (for transparent taskbars) = 
 Icons above percentages (narrower) = 
 One device at a time (scroll to switch) = 
+At the left end of the taskbar (centred taskbars) = 
 All monitors = 
 Main monitor only = 
 {monitor} only = 

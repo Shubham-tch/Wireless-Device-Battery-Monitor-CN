@@ -24,6 +24,7 @@ Show as tray icons = Bildirim alanında simge olarak göster
 Background behind taskbar text (for transparent taskbars) = Görev çubuğu yazısının arkasına zemin (saydam görev çubukları için)
 Icons above percentages (narrower) = Simgeler yüzdelerin üstünde (daha dar)
 One device at a time (scroll to switch) = Aynı anda tek cihaz (geçmek için kaydırın)
+At the left end of the taskbar (centred taskbars) = Görev çubuğunun sol ucunda (ortalanmış görev çubukları için)
 All monitors = Tüm ekranlar
 Main monitor only = Yalnızca ana ekran
 {monitor} only = Yalnızca {monitor}
