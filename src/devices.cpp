@@ -71,7 +71,6 @@ std::vector<DeviceStatus> PollAllDevices() {
     PollVgnV98Pro(ctx);
     PollRongyuan(ctx);
     PollSonix(ctx);
-    PollEweadn(ctx);   // after Sonix: same 05AC:024F dongle id, different collection
     PollSemico(ctx);
     PollSonyInzone(ctx);
     PollFractal(ctx);
